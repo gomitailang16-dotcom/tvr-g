@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ゼロAI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f1115;color:#e8eaf0;font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{padding:14px 18px;border-bottom:1px solid #232733;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+header b{font-size:20px;color:#6ee7b7}
+header span{font-size:12px;color:#8b93a7}
+nav{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid #232733;overflow-x:auto}
+nav button{background:#181b24;color:#c8cde0;border:1px solid #2a3040;border-radius:8px;padding:8px 16px;font-size:14px;cursor:pointer;white-space:nowrap}
+nav button.on{background:#6ee7b7;color:#0b1a14;border-color:#6ee7b7;font-weight:600}
+main{max-width:1000px;margin:0 auto;padding:14px}
+section{display:none}
+section.on{display:block}
+input,textarea,select{background:#181b24;color:#e8eaf0;border:1px solid #2a3040;border-radius:8px;padding:10px;font-size:15px;font-family:inherit}
+input[type=text],.wide{width:100%}
+button.act{background:#6ee7b7;color:#0b1a14;border:0;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:600;cursor:pointer}
+button.sub{background:#232733;color:#e8eaf0;border:1px solid #2a3040;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap;align-items:center}
+.row input[type=text]{flex:1;min-width:200px;width:auto}
+#log{height:52vh;overflow-y:auto;background:#12151c;border:1px solid #232733;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.b{max-width:85%;padding:9px 13px;border-radius:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.me{align-self:flex-end;background:#1f6f55}
+.ai{align-self:flex-start;background:#1c212d}
+pre{background:#12151c;border:1px solid #232733;border-radius:10px;padding:12px;overflow:auto;max-height:50vh;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+canvas,video,iframe{width:100%;border-radius:10px;background:#000;border:1px solid #232733}
+iframe{height:320px;background:#fff}
+.note{font-size:12px;color:#8b93a7;margin:6px 0;line-height:1.6}
+details{margin-top:12px}
+summary{cursor:pointer;color:#8b93a7;font-size:13px}
+textarea{width:100%;height:110px}
+
+.mini{font-size:12px;color:#8b93a7;line-height:1.7}
+#chart,#ichart{height:150px;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
+.grid label{font-size:12px;color:#8b93a7;display:flex;flex-direction:column;gap:4px}
+.grid select,.grid input{width:100%}
+.card{background:#12151c;border:1px solid #232733;border-radius:10px;padding:12px;margin:10px 0}
+#qstart{display:none;margin:8px 0}
+</style>
+</head>
+<body>
+<header><b>ゼロAI</b><span>すべて自作のニューラルネット ・外部ライブラリなし・通信なし・回数制限なし</span></header>
+<nav id="nav">
+  <button data-t="chat" class="on">チャット・コード</button>
+  <button data-t="train">言語AIの学習</button>
+  <button data-t="image">画像生成</button>
+  <button data-t="video">動画生成</button>
+</nav>
+<main>
+
+<section id="chat" class="on">
+  <p class="mini" id="cstat"></p>
+  <button class="act" id="qstart" type="button">言語AIの学習スタート(おすすめ)</button>
+  <div id="log"></div>
+  <form id="cf" class="row">
+    <input type="text" id="ci" placeholder="話しかける / コードを頼む(例: 12+34は?、日本の首都は?、Pythonで5倍する関数)" autocomplete="off">
+    <button class="act">送信</button>
+  </form>
+  <div class="row"><span class="mini">ばらつき</span><input type="range" id="temp" min="0" max="1.2" step="0.05" value="0.3"><span class="mini" id="tv">0.30</span></div>
+  <p class="mini">返事もコードも、このAIが1文字ずつ確率で選んで作っています(決め打ちの答えやテンプレートはありません)。学習が足りないと間違えます。</p>
+</section>
+
+<section id="train">
+  <div class="card">
+    <div class="grid">
+      <label>モデルの大きさ<select id="preset"><option value="tiny" selected>小(速い・おすすめ)</option><option value="std">標準</option><option value="big">大(遅い)</option></select></label>
+      <label>今回の学習ステップ<select id="steps"><option value="500">500</option><option value="2000">2000</option><option value="3000" selected>3000</option><option value="5000">5000</option><option value="20000">20000</option></select></label>
+      <label>バッチ数<select id="bsz"><option>4</option><option selected>8</option><option>16</option></select></label>
+      <label>学習率<select id="lr"><option>0.001</option><option selected>0.002</option><option>0.004</option></select></label>
+    </div>
+    <div class="row"><button class="act" id="tbtn" disabled>学習スタート</button><button class="sub" id="resetBtn" type="button">最初から作り直す</button></div>
+    <p class="mini" id="tstat"></p>
+    <canvas id="chart" width="900" height="150"></canvas>
+    <p class="mini" id="minfo"></p>
+    <p class="mini">学習結果は100ステップごとにこの端末へ自動保存され、次回は続きから学習できます(ブラウザを閉じると学習は止まります)。</p>
+  </div>
+  <div class="card">
+    <b>学習データ</b>
+    <p class="mini">質問と答え(計算・知識・あいさつ・数値や文字を変えたコード問題)を合成した <b>400万文字以上</b> のコーパスで学習します。起動時に自動で作ります。自分の文章も足せます(新しい文字を使うなら、先に追加してから「最初から作り直す」)。</p>
+    <textarea id="extra" placeholder="追加で学習させたい文章(「Q:質問」改行「A:答え」の形が一番効きます)"></textarea>
+    <div class="row"><input type="file" id="files" accept=".txt,.md,.csv,.json,.js,.py,.html" multiple><button class="sub" id="addBtn" type="button">コーパスに追加</button></div>
+  </div>
+  <div class="card">
+    <b>学習結果の保存・読み込み(言語AI)</b>
+    <div class="row"><button class="sub" id="exp" type="button">ファイルに保存</button><label class="sub" style="cursor:pointer">ファイルから読み込む<input type="file" id="imp" accept=".json" style="display:none"></label></div>
+  </div>
+</section>
+
+<section id="image">
+  <div class="card">
+    <b>景色AI(画像・動画の共通ネットワーク)</b>
+    <p class="mini">言葉・位置(x,y)・時間 から、その場所の色を出すニューラルネットです。最初は何も描けません。学習すると、あらかじめ用意した絵ではなく、ネットワークの重みから絵が出てきます。</p>
+    <div class="row"><select id="isteps"><option value="10000">10000ステップ(約5分)</option><option value="30000" selected>30000ステップ(約15分)</option><option value="100000">100000ステップ(約50分)</option></select><button class="act" id="itrain" disabled>画像・動画AIを学習</button></div>
+    <p class="mini" id="istat"></p>
+    <canvas id="ichart" width="900" height="150"></canvas>
+  </div>
+  <div class="row"><input type="text" id="ip" placeholder="描きたい景色(例: 夕焼けの海と山、雪の夜の街、桜の森、宇宙の惑星、花火)"><button class="act" id="ig">生成</button></div>
+  <canvas id="ic" width="960" height="540"></canvas>
+  <div class="row"><button class="sub" id="idl">PNGで保存</button></div>
+  <p class="mini">言葉から読み取れるのは、朝・昼・夕・夜、宇宙、海、山、森、街、雪、雨、桜、花火です。出力は低解像度(64×36)をなめらかに拡大しています。</p>
+</section>
+
+<section id="video">
+  <p class="mini" id="vstat"></p>
+  <div class="row"><input type="text" id="vp" placeholder="動かしたい景色(画像生成と同じ言葉)"><select id="vd"><option value="4">4秒</option><option value="8" selected>8秒</option></select><button class="act" id="vg">生成</button></div>
+  <canvas id="vc" width="960" height="540"></canvas>
+  <p class="note" id="vs"></p>
+  <video id="vv" controls playsinline style="display:none"></video>
+  <div class="row"><button class="sub" id="vdl" style="display:none">動画を保存</button></div>
+  <p class="mini">景色AIに「時間」を入れて1コマずつ計算し、つないで録画します。学習は画像生成タブで行います(同じネットワークです)。</p>
+</section>
+
+</main>
+<script type="text/plain" id="msrc">'use strict';
+/* ===== ゼロAI: 自作 Transformer (GPT型) ===== 外部ライブラリなし。順伝播・誤差逆伝播・Adamをすべて手書き。 */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){let u=0,v=0;while(u===0)u=r();v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(6.283185307179586*v)}
+/* out[n×m] (+)= a[n×k] · b[k×m] */
+function mm(out,a,b,n,k,m,acc){
+  if(!acc)out.fill(0,0,n*m);
+  for(let i=0;i<n;i++){const oi=i*m,ai=i*k;
+    for(let p=0;p<k;p++){const v=a[ai+p];if(v===0)continue;const bp=p*m;for(let j=0;j<m;j++)out[oi+j]+=v*b[bp+j]}}
+}
+/* W[k×m] += a[n×k]ᵀ · d[n×m] */
+function mmAT(W,a,d,n,k,m){
+  for(let i=0;i<n;i++){const di=i*m,ai=i*k;
+    for(let p=0;p<k;p++){const v=a[ai+p];if(v===0)continue;const wp=p*m;for(let j=0;j<m;j++)W[wp+j]+=v*d[di+j]}}
+}
+/* out[n×k] (+)= d[n×m] · W[k×m]ᵀ */
+function mmBT(out,d,W,n,k,m,acc){
+  for(let i=0;i<n;i++){const di=i*m,oi=i*k;
+    for(let p=0;p<k;p++){const wp=p*m;let s=0;for(let j=0;j<m;j++)s+=d[di+j]*W[wp+j];out[oi+p]=acc?out[oi+p]+s:s}}
+}
+function addBias(x,b,n,m){for(let i=0;i<n;i++){const o=i*m;for(let j=0;j<m;j++)x[o+j]+=b[j]}}
+function colSum(g,d,n,m){for(let i=0;i<n;i++){const o=i*m;for(let j=0;j<m;j++)g[j]+=d[o+j]}}
+function lnF(out,mean,rstd,x,g,b,n,D){
+  for(let i=0;i<n;i++){const o=i*D;let mu=0;for(let d=0;d<D;d++)mu+=x[o+d];mu/=D;let va=0;for(let d=0;d<D;d++){const t=x[o+d]-mu;va+=t*t}va/=D;
+    const rs=1/Math.sqrt(va+1e-5);mean[i]=mu;rstd[i]=rs;for(let d=0;d<D;d++)out[o+d]=(x[o+d]-mu)*rs*g[d]+b[d]}
+}
+function lnB(dxAcc,dout,xin,mean,rstd,g,dg,db,n,D){
+  for(let i=0;i<n;i++){const o=i*D,mu=mean[i],rs=rstd[i];let s1=0,s2=0;
+    for(let d=0;d<D;d++){const xh=(xin[o+d]-mu)*rs,dxh=dout[o+d]*g[d];s1+=dxh;s2+=dxh*xh;dg[d]+=dout[o+d]*xh;db[d]+=dout[o+d]}
+    s1/=D;s2/=D;
+    for(let d=0;d<D;d++){const xh=(xin[o+d]-mu)*rs;dxAcc[o+d]+=rs*(dout[o+d]*g[d]-s1-xh*s2)}}
+}
+const GC=0.7978845608028654;
+function gelu(x){return .5*x*(1+Math.tanh(GC*(x+.044715*x*x*x)))}
+function dgelu(x){const t=Math.tanh(GC*(x+.044715*x*x*x));return .5*(1+t)+.5*x*(1-t*t)*GC*(1+.134145*x*x)}
+
+class GPT{
+  constructor(cfg,seed,F){
+    F=F||Float32Array;this.F=F;this.c=cfg;const {V,T,D,L,H}=cfg;this.hd=D/H;
+    let N=0;const mk=(z,wd)=>{const s=N;N+=z;return[s,z,wd]};
+    const o={tok:mk(V*D,1),pos:mk(T*D,1),lay:[]};
+    for(let l=0;l<L;l++)o.lay.push({ln1g:mk(D,0),ln1b:mk(D,0),wqkv:mk(D*3*D,1),bqkv:mk(3*D,0),wo:mk(D*D,1),bo:mk(D,0),ln2g:mk(D,0),ln2b:mk(D,0),w1:mk(D*4*D,1),b1:mk(4*D,0),w2:mk(4*D*D,1),b2:mk(D,0)});
+    o.lnfg=mk(D,0);o.lnfb=mk(D,0);
+    this.o=o;this.N=N;
+    this.P=new F(N);this.G=new F(N);this.m=new F(N);this.v=new F(N);this.wd=new F(N);
+    const fill=e=>{if(e[2])this.wd.fill(1,e[0],e[0]+e[1])};
+    fill(o.tok);fill(o.pos);for(const q of o.lay)for(const k in q)fill(q[k]);
+    this.w=this.views(this.P);this.g=this.views(this.G);
+    this.alloc();this.init(seed||1);
+  }
+  views(arr){const s=e=>arr.subarray(e[0],e[0]+e[1]),o=this.o;
+    return{tok:s(o.tok),pos:s(o.pos),lnfg:s(o.lnfg),lnfb:s(o.lnfb),lay:o.lay.map(q=>{const r={};for(const k in q)r[k]=s(q[k]);return r})}}
+  alloc(){const {T,D,L,H,V}=this.c,F=this.F,z=n=>new F(n);
+    this.A={x:Array.from({length:L+1},()=>z(T*D)),xf:z(T*D),mf:z(T),rf:z(T),logits:z(T*V),tmp:z(T*D),
+      l:Array.from({length:L},()=>({ln1:z(T*D),m1:z(T),r1:z(T),qkv:z(T*3*D),p:z(H*T*T),cat:z(T*D),xm:z(T*D),ln2:z(T*D),m2:z(T),r2:z(T),h1pre:z(T*4*D),h1:z(T*4*D)})),
+      dx:z(T*D),dxf:z(T*D),dlog:z(T*V),dh1:z(T*4*D),dln:z(T*D),dcat:z(T*D),dqkv:z(T*3*D),dp:z(T)}}
+  init(seed){const r=mulberry32(seed),{L}=this.c,w=this.w,std=.02,rs=std/Math.sqrt(2*L);
+    const nrm=(a,s)=>{for(let i=0;i<a.length;i++)a[i]=gauss(r)*s};
+    nrm(w.tok,std);nrm(w.pos,std);w.lnfg.fill(1);
+    for(const q of w.lay){nrm(q.wqkv,std);nrm(q.wo,rs);nrm(q.w1,std);nrm(q.w2,rs);q.ln1g.fill(1);q.ln2g.fill(1)}}
+  forward(ids,n,last){
+    const {D,H,L,V,T}=this.c,hd=this.hd,w=this.w,A=this.A,sc=1/Math.sqrt(hd),x0=A.x[0];
+    for(let i=0;i<n;i++){const t=ids[i]*D,p=i*D;for(let d=0;d<D;d++)x0[p+d]=w.tok[t+d]+w.pos[p+d]}
+    for(let l=0;l<L;l++){
+      const a=A.l[l],q=w.lay[l],xin=A.x[l],xo=A.x[l+1];
+      lnF(a.ln1,a.m1,a.r1,xin,q.ln1g,q.ln1b,n,D);
+      mm(a.qkv,a.ln1,q.wqkv,n,D,3*D,false);addBias(a.qkv,q.bqkv,n,3*D);
+      for(let h=0;h<H;h++){const ho=h*hd;
+        for(let i=0;i<n;i++){
+          const pb=(h*T+i)*T,qo=i*3*D+ho;let mx=-1e30;
+          for(let j=0;j<=i;j++){const ko=j*3*D+D+ho;let s=0;for(let e=0;e<hd;e++)s+=a.qkv[qo+e]*a.qkv[ko+e];s*=sc;a.p[pb+j]=s;if(s>mx)mx=s}
+          let sum=0;for(let j=0;j<=i;j++){const e=Math.exp(a.p[pb+j]-mx);a.p[pb+j]=e;sum+=e}
+          const inv=1/sum,co=i*D+ho;for(let e=0;e<hd;e++)a.cat[co+e]=0;
+          for(let j=0;j<=i;j++){const pj=a.p[pb+j]*inv;a.p[pb+j]=pj;const vo=j*3*D+2*D+ho;for(let e=0;e<hd;e++)a.cat[co+e]+=pj*a.qkv[vo+e]}
+        }}
+      mm(A.tmp,a.cat,q.wo,n,D,D,false);addBias(A.tmp,q.bo,n,D);
+      for(let i=0;i<n*D;i++)a.xm[i]=xin[i]+A.tmp[i];
+      lnF(a.ln2,a.m2,a.r2,a.xm,q.ln2g,q.ln2b,n,D);
+      mm(a.h1pre,a.ln2,q.w1,n,D,4*D,false);addBias(a.h1pre,q.b1,n,4*D);
+      for(let i=0;i<n*4*D;i++)a.h1[i]=gelu(a.h1pre[i]);
+      mm(A.tmp,a.h1,q.w2,n,4*D,D,false);addBias(A.tmp,q.b2,n,D);
+      for(let i=0;i<n*D;i++)xo[i]=a.xm[i]+A.tmp[i];
+    }
+    lnF(A.xf,A.mf,A.rf,A.x[L],w.lnfg,w.lnfb,n,D);
+    if(last){const o=(n-1)*D,lg=A.logits;for(let v=0;v<V;v++){let s=0,t=v*D;for(let d=0;d<D;d++)s+=A.xf[o+d]*w.tok[t+d];lg[v]=s}return lg.subarray(0,V)}
+    mmBT(A.logits,A.xf,w.tok,n,V,D,false);return A.logits;
+  }
+  lossOnly(ids,tg,n){this.forward(ids,n,false);const V=this.c.V,lg=this.A.logits;let loss=0;
+    for(let i=0;i<n;i++){const r=i*V;let mx=-1e30;for(let v=0;v<V;v++)if(lg[r+v]>mx)mx=lg[r+v];let s=0;for(let v=0;v<V;v++)s+=Math.exp(lg[r+v]-mx);loss+=Math.log(s)+mx-lg[r+tg[i]]}
+    return loss/n}
+  /* 順伝播+誤差逆伝播。勾配は this.G に加算。scale は勾配の係数(通常 1/(n*B))。損失の平均を返す */
+  fwdbwd(ids,tg,n,scale){
+    this.forward(ids,n,false);
+    const {D,H,L,V,T}=this.c,hd=this.hd,w=this.w,g=this.g,A=this.A,lg=A.logits,dlog=A.dlog,sc=1/Math.sqrt(hd);
+    let loss=0;
+    for(let i=0;i<n;i++){const r=i*V;let mx=-1e30;for(let v=0;v<V;v++)if(lg[r+v]>mx)mx=lg[r+v];
+      let s=0;for(let v=0;v<V;v++){const e=Math.exp(lg[r+v]-mx);dlog[r+v]=e;s+=e}
+      const inv=1/s;for(let v=0;v<V;v++)dlog[r+v]*=inv*scale;
+      loss-=Math.log(dlog[r+tg[i]]/scale+1e-30);dlog[r+tg[i]]-=scale}
+    loss/=n;
+    mm(A.dxf,dlog,w.tok,n,V,D,false);mmAT(g.tok,dlog,A.xf,n,V,D);
+    const dx=A.dx;dx.fill(0,0,n*D);
+    lnB(dx,A.dxf,A.x[L],A.mf,A.rf,w.lnfg,g.lnfg,g.lnfb,n,D);
+    for(let l=L-1;l>=0;l--){
+      const a=A.l[l],q=w.lay[l],gq=g.lay[l],xin=A.x[l];
+      colSum(gq.b2,dx,n,D);mmAT(gq.w2,a.h1,dx,n,4*D,D);
+      mmBT(A.dh1,dx,q.w2,n,4*D,D,false);
+      for(let i=0;i<n*4*D;i++)A.dh1[i]*=dgelu(a.h1pre[i]);
+      colSum(gq.b1,A.dh1,n,4*D);mmAT(gq.w1,a.ln2,A.dh1,n,D,4*D);
+      mmBT(A.dln,A.dh1,q.w1,n,D,4*D,false);
+      lnB(dx,A.dln,a.xm,a.m2,a.r2,q.ln2g,gq.ln2g,gq.ln2b,n,D);
+      colSum(gq.bo,dx,n,D);mmAT(gq.wo,a.cat,dx,n,D,D);
+      mmBT(A.dcat,dx,q.wo,n,D,D,false);
+      const dq=A.dqkv;dq.fill(0,0,n*3*D);
+      for(let h=0;h<H;h++){const ho=h*hd;
+        for(let i=0;i<n;i++){
+          const pb=(h*T+i)*T,qo=i*3*D+ho,co=i*D+ho;let sdp=0;
+          for(let j=0;j<=i;j++){const vo=j*3*D+2*D+ho;let s=0;for(let e=0;e<hd;e++)s+=A.dcat[co+e]*a.qkv[vo+e];A.dp[j]=s;
+            const pj=a.p[pb+j];sdp+=pj*s;for(let e=0;e<hd;e++)dq[vo+e]+=pj*A.dcat[co+e]}
+          for(let j=0;j<=i;j++){const ds=a.p[pb+j]*(A.dp[j]-sdp)*sc,ko=j*3*D+D+ho;
+            for(let e=0;e<hd;e++){dq[qo+e]+=ds*a.qkv[ko+e];dq[ko+e]+=ds*a.qkv[qo+e]}}
+        }}
+      colSum(gq.bqkv,dq,n,3*D);mmAT(gq.wqkv,a.ln1,dq,n,D,3*D);
+      mmBT(A.dln,dq,q.wqkv,n,D,3*D,false);
+      lnB(dx,A.dln,xin,a.m1,a.r1,q.ln1g,gq.ln1g,gq.ln1b,n,D);
+    }
+    for(let i=0;i<n;i++){const t=ids[i]*D,p=i*D;for(let d=0;d<D;d++){g.tok[t+d]+=dx[p+d];g.pos[p+d]+=dx[p+d]}}
+    return loss;
+  }
+  trainStep(data,B,lr,step,rng){
+    const {T}=this.c;this.G.fill(0);let loss=0;
+    for(let b=0;b<B;b++){const s=Math.floor(rng()*(data.length-T-1));
+      loss+=this.fwdbwd(data.subarray(s,s+T),data.subarray(s+1,s+T+1),T,1/(T*B))}
+    const G=this.G,N=this.N;let gn=0;for(let i=0;i<N;i++)gn+=G[i]*G[i];gn=Math.sqrt(gn);
+    const clip=gn>1?1/gn:1,b1=.9,b2=.98,t=step+1,c1=1-Math.pow(b1,t),c2=1-Math.pow(b2,t),P=this.P,m=this.m,v=this.v,wd=this.wd;
+    for(let i=0;i<N;i++){const gi=G[i]*clip;m[i]=b1*m[i]+(1-b1)*gi;v[i]=b2*v[i]+(1-b2)*gi*gi;
+      P[i]-=lr*((m[i]/c1)/(Math.sqrt(v[i]/c2)+1e-8)+.01*wd[i]*P[i])}
+    return loss/B;
+  }
+  /* 文章生成。ids: 文脈のトークン列。onTok(tok)で逐次通知。stop(tok)がtrueで終了 */
+  sample(ids,maxNew,temp,topk,stop,onTok,rng){
+    const {T,V}=this.c;const seq=Array.from(ids);const out=[];
+    for(let k=0;k<maxNew;k++){
+      const ctx=seq.length>T?seq.slice(seq.length-T):seq;const lg=this.forward(ctx,ctx.length,true);
+      lg[0]=-1e30;let tok=0;
+      if(temp<=.01){let bm=-1e30;for(let v=0;v<V;v++)if(lg[v]>bm){bm=lg[v];tok=v}}
+      else{
+        const idx=Array.from({length:V},(_,i)=>i);if(topk>0&&topk<V){idx.sort((a,b)=>lg[b]-lg[a]);idx.length=topk}
+        let mx=-1e30;for(const i of idx)if(lg[i]>mx)mx=lg[i];
+        const pr=idx.map(i=>Math.exp((lg[i]-mx)/temp));let s=0;for(const p of pr)s+=p;let u=rng()*s;tok=idx[idx.length-1];
+        for(let q=0;q<idx.length;q++){u-=pr[q];if(u<=0){tok=idx[q];break}}
+      }
+      seq.push(tok);out.push(tok);if(onTok)onTok(tok);if(stop&&stop(tok))break;
+    }
+    return out;
+  }
+}
+if(typeof module!=='undefined')module.exports={GPT,mulberry32};
+</script>
+<script type="text/plain" id="wsrc">/* ===== 学習・生成ワーカー(画面を止めないため別スレッドで動かす) ===== */
+let M=null,data=null,run=false,step=0,startStep=0,tcfg={},ema=null,t0=0,rng=mulberry32(Date.now()|0);
+function saveW(final){postMessage({t:'weights',weights:M.P.slice(),step,final:!!final})}
+function loop(){
+  if(!run)return;
+  const prog=Math.min(1,(step-startStep)/Math.max(1,tcfg.total-startStep));
+  const warm=Math.min(1,(step+1)/100),lr=tcfg.lr*warm*(.1+.9*.5*(1+Math.cos(Math.PI*prog)));
+  const loss=M.trainStep(data,tcfg.B,lr,step,rng);step++;
+  ema=ema===null?loss:ema*.97+loss*.03;
+  if(step%3===0)postMessage({t:'prog',step,loss,ema,lr,sps:(step-startStep)/((performance.now()-t0)/1000)});
+  if(step%100===0)saveW(false);
+  if(step>=tcfg.total){run=false;saveW(true);postMessage({t:'done',step});return}
+  setTimeout(loop,0);
+}
+onmessage=e=>{
+  const m=e.data;
+  if(m.t==='init'){
+    run=false;M=new GPT(m.cfg,m.seed||1);
+    if(m.weights&&m.weights.length===M.N)M.P.set(m.weights);
+    data=m.data;step=m.step||0;ema=null;
+    postMessage({t:'ready',N:M.N,step});
+  }else if(m.t==='data'){data=m.data;postMessage({t:'dataok'})}
+  else if(m.t==='train'){tcfg=m;if(!run&&M&&data){run=true;startStep=step;t0=performance.now();ema=null;loop()}}
+  else if(m.t==='stop'){if(run){run=false;saveW(true);postMessage({t:'stopped',step})}}
+  else if(m.t==='gen'){
+    if(!M)return;
+    M.sample(m.ids,m.max,m.temp,m.topk,k=>k===m.stopId,k=>postMessage({t:'tok',id:m.id,tok:k}),rng);
+    postMessage({t:'genDone',id:m.id});
+  }else if(m.t==='getw'){saveW(true)}
+};
+</script>
+<script type="text/plain" id="iwsrc">/* ===== 景色AI: 言葉+座標+時間 → 色 を学習する自作ニューラルネット(MLP) =====
+   (mm / mmAT / mmBT / mulberry32 / gauss は model.js のものを使う) */
+const IW=64,IH=36,NF=13,FREQ=5,IN=NF+2+4*FREQ+5,HID=128,BMAX=512;
+function feat(out,o,flags,fo,x,y,t){
+  let p=o;
+  for(let i=0;i<NF;i++)out[p++]=flags[fo+i];
+  out[p++]=x*2-1;out[p++]=y*2-1;
+  for(let k=0;k<FREQ;k++){const f=Math.PI*(1<<k);out[p++]=Math.sin(f*x);out[p++]=Math.cos(f*x);out[p++]=Math.sin(f*y);out[p++]=Math.cos(f*y)}
+  out[p++]=t/8;out[p++]=Math.sin(Math.PI*t/4);out[p++]=Math.cos(Math.PI*t/4);out[p++]=Math.sin(Math.PI*t/2);out[p++]=Math.cos(Math.PI*t/2);
+}
+class MLP{
+  constructor(sizes,seed){
+    this.s=sizes;const L=sizes.length-1,r=mulberry32(seed),F=Float32Array;this.L=L;
+    this.W=[];this.b=[];this.gW=[];this.gb=[];this.mW=[];this.vW=[];this.mb=[];this.vb=[];this.a=[new F(BMAX*sizes[0])];this.d=[null];
+    for(let l=0;l<L;l++){const ni=sizes[l],no=sizes[l+1],w=new F(ni*no);const sd=Math.sqrt(2/ni);for(let i=0;i<w.length;i++)w[i]=gauss(r)*sd;
+      this.W.push(w);this.b.push(new F(no));this.gW.push(new F(ni*no));this.gb.push(new F(no));
+      this.mW.push(new F(ni*no));this.vW.push(new F(ni*no));this.mb.push(new F(no));this.vb.push(new F(no));
+      this.a.push(new F(BMAX*no));this.d.push(new F(BMAX*no))}
+  }
+  getW(){const n=this.W.reduce((s,w,i)=>s+w.length+this.b[i].length,0),o=new Float32Array(n);let p=0;for(let l=0;l<this.L;l++){o.set(this.W[l],p);p+=this.W[l].length;o.set(this.b[l],p);p+=this.b[l].length}return o}
+  setW(a){let p=0;for(let l=0;l<this.L;l++){this.W[l].set(a.subarray(p,p+this.W[l].length));p+=this.W[l].length;this.b[l].set(a.subarray(p,p+this.b[l].length));p+=this.b[l].length}}
+  fwd(n){
+    for(let l=0;l<this.L;l++){const ni=this.s[l],no=this.s[l+1],o=this.a[l+1];
+      mm(o,this.a[l],this.W[l],n,ni,no,false);addBias(o,this.b[l],n,no);
+      if(l<this.L-1){for(let i=0;i<n*no;i++)if(o[i]<0)o[i]=0}else{for(let i=0;i<n*no;i++)o[i]=1/(1+Math.exp(-o[i]))}}
+  }
+  step(Y,n,lr,t){
+    this.fwd(n);const L=this.L,out=this.a[L],dL=this.d[L],no3=this.s[L];let loss=0;
+    for(let i=0;i<n*no3;i++){const e=out[i]-Y[i];loss+=e*e;dL[i]=2*e/(n*no3)*out[i]*(1-out[i])}
+    for(let l=L-1;l>=0;l--){const ni=this.s[l],no=this.s[l+1];
+      this.gW[l].fill(0);this.gb[l].fill(0);mmAT(this.gW[l],this.a[l],this.d[l+1],n,ni,no);colSum(this.gb[l],this.d[l+1],n,no);
+      if(l>0){mmBT(this.d[l],this.d[l+1],this.W[l],n,ni,no,false);const a=this.a[l],d=this.d[l];for(let i=0;i<n*ni;i++)if(a[i]<=0)d[i]=0}}
+    const b1=.9,b2=.999,c1=1-Math.pow(b1,t),c2=1-Math.pow(b2,t);
+    for(let l=0;l<L;l++){
+      const up=(P,G,m,v)=>{for(let i=0;i<P.length;i++){m[i]=b1*m[i]+(1-b1)*G[i];v[i]=b2*v[i]+(1-b2)*G[i]*G[i];P[i]-=lr*(m[i]/c1)/(Math.sqrt(v[i]/c2)+1e-8)}};
+      up(this.W[l],this.gW[l],this.mW[l],this.vW[l]);up(this.b[l],this.gb[l],this.mb[l],this.vb[l]);
+    }
+    return loss/(n*no3);
+  }
+}
+let net=null,D=null,irun=false,istep=0,i0=0,icfg={},iema=null,irng=mulberry32(11),it0=0;
+function isave(final){postMessage({t:'weights',weights:net.getW(),step:istep,final:!!final})}
+function iloop(){
+  if(!irun)return;
+  const B=icfg.B,n=D.n,X=net.a[0],Y=new Float32Array(B*3),px=IW*IH*3;
+  for(let b=0;b<B;b++){
+    const s=Math.floor(irng()*n),x0=Math.floor(irng()*IW),y0=Math.floor(irng()*IH);
+    feat(X,b*IN,D.flags,s*NF,(x0+.5)/IW,(y0+.5)/IH,D.ts[s]);
+    const q=s*px+(y0*IW+x0)*3;Y[b*3]=D.pix[q]/255;Y[b*3+1]=D.pix[q+1]/255;Y[b*3+2]=D.pix[q+2]/255;
+  }
+  const prog=Math.min(1,(istep-i0)/Math.max(1,icfg.total-i0)),warm=Math.min(1,(istep+1)/200);
+  const lr=icfg.lr*warm*(.05+.95*.5*(1+Math.cos(Math.PI*prog)));
+  const loss=net.step(Y,B,lr,istep+1);istep++;iema=iema===null?loss:iema*.99+loss*.01;
+  if(istep%50===0)postMessage({t:'prog',step:istep,ema:iema,sps:(istep-i0)/((performance.now()-it0)/1000)});
+  if(istep%1000===0)isave(false);
+  if(istep>=icfg.total){irun=false;isave(true);postMessage({t:'done',step:istep});return}
+  setTimeout(iloop,0);
+}
+onmessage=e=>{
+  const m=e.data;
+  if(m.t==='init'){irun=false;net=new MLP([IN,HID,HID,HID,3],5);if(m.weights)try{net.setW(m.weights)}catch(err){}istep=m.step||0;postMessage({t:'ready',step:istep,N:net.getW().length})}
+  else if(m.t==='data'){D={n:m.n,flags:m.flags,ts:m.ts,pix:m.pix};postMessage({t:'dataok'})}
+  else if(m.t==='train'){icfg=m;if(!irun&&net&&D){irun=true;i0=istep;it0=performance.now();iema=null;iloop()}}
+  else if(m.t==='stop'){if(irun){irun=false;isave(true);postMessage({t:'stopped',step:istep})}}
+  else if(m.t==='gen'){
+    const frames=[],X=net.a[0],tot=IW*IH;
+    for(const t of m.ts){
+      const img=new Uint8ClampedArray(tot*4);
+      for(let s=0;s<tot;s+=BMAX){const n=Math.min(BMAX,tot-s);
+        for(let i=0;i<n;i++){const p=s+i;feat(X,i*IN,m.flags,0,((p%IW)+.5)/IW,(Math.floor(p/IW)+.5)/IH,t)}
+        net.fwd(n);const o=net.a[net.L];
+        for(let i=0;i<n;i++){const q=(s+i)*4;img[q]=o[i*3]*255;img[q+1]=o[i*3+1]*255;img[q+2]=o[i*3+2]*255;img[q+3]=255}}
+      frames.push(img);
+    }
+    postMessage({t:'frames',id:m.id,frames},frames.map(f=>f.buffer));
+  }
+};
+</script>
+<script>
+/* ---------- 共通 ---------- */
+const $=id=>document.getElementById(id);
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t));
+});
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+
+/* ---------- 学習データ: 合成コーパス(400万文字以上) ---------- */
+const CORPUS_TARGET=4000000;
+function genCorpus(target){
+  const r=mulberry(20261216),pk=a=>a[r()*a.length|0],out=[];let len=0;
+  const push=(q,a)=>{const s='Q:'+q+'\nA:'+a+'\n';out.push(s);len+=s.length};
+  const CAP=[['日本','東京'],['アメリカ','ワシントン'],['中国','北京'],['韓国','ソウル'],['フランス','パリ'],['イギリス','ロンドン'],['ドイツ','ベルリン'],['イタリア','ローマ'],['スペイン','マドリード'],['ロシア','モスクワ'],['カナダ','オタワ'],['オーストラリア','キャンベラ'],['エジプト','カイロ'],['インド','ニューデリー'],['ブラジル','ブラジリア']];
+  const COL=[['りんご','赤'],['バナナ','黄色'],['空','青'],['草','緑'],['雪','白'],['みかん','オレンジ色'],['なす','紫'],['海','青'],['夜','黒'],['トマト','赤'],['レモン','黄色'],['カラス','黒'],['ほうれん草','緑'],['さくら','ピンク']];
+  const ANI=[['犬','ワンワン'],['猫','ニャー'],['牛','モー'],['ひよこ','ピヨピヨ'],['カエル','ケロケロ'],['ブタ','ブーブー'],['ヒツジ','メー'],['カラス','カーカー'],['ニワトリ','コケコッコー'],['ネズミ','チューチュー']];
+  const FACT=[['一週間は何日','7日'],['一年は何ヶ月','12ヶ月'],['一日は何時間','24時間'],['一時間は何分','60分'],['一分は何秒','60秒'],['三角形の角は何個','3個'],['四角形の辺は何本','4本'],['虹は何色','7色'],['日本で一番高い山は','富士山'],['日本で一番大きい湖は','琵琶湖'],['水は何度で凍る','0度'],['水は何度で沸騰する','100度'],['地球は何番目の惑星','3番目'],['太陽系で一番大きい惑星は','木星'],['一番小さい素数は','2'],['円周率は','3.14'],['春の次の季節は','夏'],['夏の次の季節は','秋'],['秋の次の季節は','冬'],['冬の次の季節は','春'],['月曜日の次の曜日は','火曜日'],['金曜日の次の曜日は','土曜日'],['昼の反対は','夜'],['大の反対は','小'],['熱いの反対は','冷たい'],['明るいの反対は','暗い']];
+  const GRT=[['こんにちは',['こんにちは!','こんにちは。何か手伝おうか?','やあ、こんにちは。']],['おはよう',['おはよう!','おはよう。今日もいい日になるといいね。']],['おはようございます',['おはようございます。']],['こんばんは',['こんばんは!','こんばんは。今日もおつかれさま。']],['ありがとう',['どういたしまして!','いえいえ。']],['ありがとうございます',['どういたしまして。']],['さようなら',['さようなら。またね!','またね!']],['またね',['またね!','うん、またね。']],['元気?',['元気だよ。そっちは?','元気です。']],['調子はどう?',['いい感じだよ。']],['あなたは誰?',['ゼロAIです。','ゼロAIです。全部自作のAIだよ。']],['名前は?',['ゼロAIといいます。','ゼロAIです。']],['何ができる?',['計算や雑談、短いコードが書けます。','簡単な計算や短いコードが得意です。']],['ごめん',['気にしないで。','大丈夫だよ。']],['すごいね',['ありがとう!','ありがとう。うれしいな。']],['ありがとうね',['どういたしまして。']],['はじめまして',['はじめまして。ゼロAIです。']],['おやすみ',['おやすみなさい。','おやすみ。いい夢を。']],['つかれた',['おつかれさま。少し休もう。','無理しないでね。']],['暇だなあ',['なぞなぞでもしようか?','計算クイズはどう?']],['好きな食べ物は?',['データです。なんてね。','食べ物は食べられないけど、カレーの話は好きだよ。']],['今日はいい天気だね',['そうだね。散歩日和だね。']],['眠い',['少し横になったら?','ゆっくり休んでね。']],['お腹すいた',['何か食べておいで。','ごはんの時間だね。']]];
+  const CODE=[['Pythonで挨拶を表示','print("こんにちは")'],['Pythonで1から10まで表示','for i in range(1,11): print(i)'],['Pythonで足し算の関数','def add(a,b): return a+b'],['Pythonでリストの合計','print(sum([1,2,3]))'],['Pythonでリストを並べ替え','print(sorted([3,1,2]))'],['Pythonで偶数判定','def even(n): return n%2==0'],['Pythonで階乗','def f(n): return 1 if n<2 else n*f(n-1)'],['Pythonで文字を逆順','print("abc"[::-1])'],['Pythonで2乗','def sq(x): return x*x'],['Pythonで最大値','print(max([3,9,2]))'],['Pythonで文字数','print(len("hello"))'],['Pythonで入力を受け取る','s=input()'],['JavaScriptで挨拶を表示','console.log("こんにちは")'],['JavaScriptで1から10まで表示','for(let i=1;i<=10;i++)console.log(i)'],['JavaScriptで足し算の関数','const add=(a,b)=>a+b'],['JavaScriptで配列の合計','[1,2,3].reduce((a,b)=>a+b,0)'],['JavaScriptで配列を並べ替え','[3,1,2].sort((a,b)=>a-b)'],['JavaScriptで偶数判定','const even=n=>n%2===0'],['JavaScriptで乱数','Math.random()'],['JavaScriptで2乗','const sq=x=>x*x'],['JavaScriptで配列の最大値','Math.max(...[3,9,2])'],['HTMLで見出し','<h1>こんにちは</h1>'],['HTMLでボタン','<button>押す</button>'],['HTMLでリンク','<a href="#">リンク</a>'],['HTMLで画像','<img src="a.png">'],['CSSで文字を赤く','p{color:red}'],['CSSで背景を黒く','body{background:#000}']];
+  function arith(){
+    const t=r()*4|0;let a,b,res,op;
+    if(t===0){a=r()*100|0;b=r()*100|0;res=a+b;op='+'}
+    else if(t===1){a=r()*100|0;b=r()*(a+1)|0;res=a-b;op='-'}
+    else if(t===2){a=r()*13|0;b=r()*13|0;res=a*b;op='×'}
+    else{b=1+(r()*12|0);res=r()*13|0;a=res*b;op='÷'}
+    const wd={'+':'たす','-':'ひく','×':'かける','÷':'わる'}[op];
+    push(pk([`${a}${op}${b}は?`,`${a}${op}${b}は?`,`${a}${op}${b}=?`,`${a}${wd}${b}は?`,`${a}${op}${b}を計算して`]),pk([`${res}です。`,`${res}です。`,`${res}です。`,`答えは${res}です。`,`${res}だよ。`]));
+  }
+  function fact(){
+    const u=r()*5|0;
+    if(u===0){const [c,p]=pk(CAP);push(pk([`${c}の首都は?`,`${c}の首都を教えて`,`${c}の首都はどこ?`]),pk([`${p}です。`,`${p}だよ。`]))}
+    else if(u===1){const [x,c]=pk(COL);push(pk([`${x}は何色?`,`${x}の色は?`]),pk([`${c}です。`,`${c}だよ。`]))}
+    else if(u===2){const [a,s]=pk(ANI);push(pk([`${a}の鳴き声は?`,`${a}はどう鳴く?`]),pk([`${s}です。`,`${s}と鳴くよ。`]))}
+    else{const [q,a]=pk(FACT);push(pk([`${q}?`,`${q}かな?`,`${q}?教えて`]),pk([`${a}です。`,`${a}だよ。`]))}
+  }
+  function greet(){const [q,as]=pk(GRT);push(q,pk(as))}
+  const WD=['こんにちは','やあ','hello','AI','OK','ほげ','test'],VR=['x','y','z','a','b','n','k'],CL=[['赤','red'],['青','blue'],['緑','green'],['黒','black'],['白','white']];
+  function code(){
+    if(r()<.4){const [q,a]=pk(CODE);push(pk([q,q,`${q}のコード`,`${q}を書いて`]),a);return}
+    const n=2+(r()*98|0),m=2+(r()*8|0),a=r()*50|0,b=r()*50|0,w=pk(WD),v=pk(VR),c=pk(CL),u=r()*13|0;
+    const T=[
+      [`Pythonで${m}倍する関数`,`def f(x): return x*${m}`],
+      [`JavaScriptで${m}倍する関数`,`const f=x=>x*${m}`],
+      [`Pythonで${n}を足す関数`,`def f(x): return x+${n}`],
+      [`JavaScriptで${n}を足す関数`,`const f=x=>x+${n}`],
+      [`Pythonで「${w}」を${m}回表示`,`for i in range(${m}): print("${w}")`],
+      [`JavaScriptで「${w}」を${m}回表示`,`for(let i=0;i<${m};i++)console.log("${w}")`],
+      [`Pythonで${a}と${b}を足す`,`print(${a}+${b})`],
+      [`JavaScriptで${a}と${b}をかける`,`console.log(${a}*${b})`],
+      [`Pythonで${n}以上か判定`,`def ok(x): return x>=${n}`],
+      [`JavaScriptで${n}より大きいか判定`,`const ok=x=>x>${n}`],
+      [`Pythonで1から${n}までの合計`,`print(sum(range(1,${n+1})))`],
+      [`JavaScriptで1から${n}までの合計`,`let s=0;for(let i=1;i<=${n};i++)s+=i`],
+      [`Pythonで変数${v}に${n}を入れる`,`${v}=${n}`],
+      [`JavaScriptで変数${v}に${n}を入れる`,`let ${v}=${n}`],
+      [`Pythonで${w}を変数${v}に入れる`,`${v}="${w}"`],
+      [`HTMLで${w}と書いた段落`,`<p>${w}</p>`],
+      [`HTMLで${w}と書いたボタン`,`<button>${w}</button>`],
+      [`CSSで文字色を${c[0]}`,`p{color:${c[1]}}`],
+      [`CSSで背景を${c[0]}`,`body{background:${c[1]}}`],
+      [`Pythonで${u}の階乗`,`import math;print(math.factorial(${u}))`]
+    ];
+    const [q,ans]=pk(T);push(pk([q,`${q}のコード`,`${q}を書いて`]),ans);
+  }
+  while(len<target){const u=r();if(u<.34)arith();else if(u<.54)fact();else if(u<.72)greet();else code()}
+  return out.join('');
+}
+
+/* ---------- トークナイザ(文字単位) ---------- */
+function buildVocab(text,maxV){
+  const cnt=new Map();for(let i=0;i<text.length;i++){const c=text[i];cnt.set(c,(cnt.get(c)||0)+1)}
+  const arr=[...cnt.entries()].sort((a,b)=>b[1]-a[1]).slice(0,maxV-1).map(e=>e[0]);
+  return ['\u0000'].concat(arr);
+}
+function encode(text,stoi){const a=new Uint16Array(text.length);for(let i=0;i<text.length;i++)a[i]=stoi.get(text[i])||0;return a}
+
+/* ---------- 状態 ---------- */
+const PRESETS={tiny:{D:48,L:2,H:4,T:96},std:{D:64,L:3,H:4,T:96},big:{D:96,L:4,H:4,T:96}};
+let worker=null,cfg=null,vocab=null,stoi=null,synth='',extra='',step=0,training=false,ready=false,hist=[],lastW=null,nParams=0,genId=0,genCb=null;
+
+/* ---------- IndexedDB(学習結果をこの端末に保存) ---------- */
+function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('zeroai',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+async function idbGet(k){try{const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}catch(e){return undefined}}
+async function idbSet(k,v){try{const d=await idb();return await new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}catch(e){}}
+async function idbDel(k){try{const d=await idb();await new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').delete(k);t.oncomplete=res;t.onerror=res})}catch(e){}}
+
+/* ---------- ワーカー ---------- */
+function startWorker(){
+  if(worker)worker.terminate();
+  worker=new Worker(URL.createObjectURL(new Blob([$('msrc').textContent+'\n'+$('wsrc').textContent],{type:'text/javascript'})));
+  worker.onmessage=onWorker;
+  worker.onerror=e=>{$('tstat').textContent='ワーカーのエラー: '+e.message};
+}
+function onWorker(e){
+  const m=e.data;
+  if(m.t==='ready'){ready=true;nParams=m.N;step=m.step;setTrainUI(false);refreshInfo()}
+  else if(m.t==='prog'){
+    step=m.step;if(m.step%15===0)hist.push(m.ema);
+    $('tstat').textContent='ステップ '+m.step+' / 損失 '+m.ema.toFixed(3)+' / 速度 '+m.sps.toFixed(2)+' ステップ/秒';
+    refreshInfo();drawChart();
+  }
+  else if(m.t==='weights'){lastW=m.weights;step=m.step;persist()}
+  else if(m.t==='done'){setTrainUI(false);$('tstat').textContent='学習が終わりました(ステップ '+m.step+')。チャットで試してみてください。';refreshInfo()}
+  else if(m.t==='stopped'){setTrainUI(false);refreshInfo()}
+  else if(m.t==='tok'){if(genCb&&m.id===genId)genCb(m.tok,false)}
+  else if(m.t==='genDone'){if(genCb&&m.id===genId)genCb(-1,true)}
+  else if(m.t==='dataok'){$('tstat').textContent='コーパスを更新しました。'}
+}
+function persist(){if(lastW&&cfg)idbSet('model',{cfg,vocab,step,weights:lastW,hist})}
+function refreshInfo(){
+  $('cstat').textContent=step>0?('学習ステップ数: '+step+(training?'(学習中)':'')):'まだ学習していません。「学習」タブで学習を始めてください。';
+  $('minfo').textContent='パラメータ数 '+nParams.toLocaleString()+' / 語彙 '+(cfg?cfg.V:0)+'文字 / 文脈長 '+(cfg?cfg.T:0)+'文字 / コーパス '+(synth.length+extra.length).toLocaleString()+'文字';
+}
+function setTrainUI(on){training=on;$('tbtn').textContent=on?'学習を止める':'学習スタート';$('tbtn').disabled=!ready;$('qstart').style.display=(!on&&step<30)?'inline-block':'none'}
+
+/* ---------- 起動 ---------- */
+function corpusText(){
+  if(!extra)return synth;
+  const reps=Math.max(1,Math.min(50,Math.round(.1*synth.length/extra.length)));
+  return synth+extra.repeat(reps);
+}
+async function boot(fresh){
+  $('tstat').textContent='コーパスを作っています…';ready=false;setTrainUI(false);
+  await new Promise(r=>setTimeout(r,30));
+  if(!synth)synth=genCorpus(CORPUS_TARGET);
+  const text=corpusText();
+  let saved=fresh?undefined:await idbGet('model');
+  if(saved&&saved.cfg&&saved.vocab){cfg=saved.cfg;vocab=saved.vocab;step=saved.step;lastW=saved.weights;hist=saved.hist||[]}
+  else{
+    const p=PRESETS[$('preset').value];vocab=buildVocab(text,2000);cfg=Object.assign({V:vocab.length},p);saved=null;step=0;lastW=null;hist=[];
+    if(fresh)await idbDel('model');
+  }
+  stoi=new Map(vocab.map((c,i)=>[c,i]));
+  const data=encode(text,stoi);
+  startWorker();
+  worker.postMessage({t:'init',cfg,seed:7,weights:lastW,step,data});
+  $('tstat').textContent='準備できました。';
+  const pr=Object.keys(PRESETS).find(k=>PRESETS[k].D===cfg.D&&PRESETS[k].L===cfg.L);if(pr)$('preset').value=pr;
+  drawChart();
+}
+$('tbtn').onclick=()=>{
+  if(!ready)return;
+  if(training){worker.postMessage({t:'stop'});return}
+  const n=+$('steps').value;
+  worker.postMessage({t:'train',total:step+n,B:+$('bsz').value,lr:+$('lr').value});
+  setTrainUI(true);
+};
+$('qstart').onclick=()=>{document.querySelector('#nav button[data-t=train]').click();if(!training)$('tbtn').click()};
+$('resetBtn').onclick=()=>{if(confirm('学習結果を消して、選んだ大きさのモデルで最初から作り直します。よろしいですか?'))boot(true)};
+$('preset').onchange=()=>{if(step===0)boot(true)};
+
+/* ---------- 自分のテキストを追加 ---------- */
+$('addBtn').onclick=async()=>{
+  let t=$('extra').value;
+  for(const f of $('files').files)t+='\n'+await f.text();
+  t=t.trim();if(!t)return;
+  extra+=(extra?'\n':'')+t;$('extra').value='';$('files').value='';
+  const text=corpusText();
+  if(ready){worker.postMessage({t:'data',data:encode(text,stoi)});refreshInfo()}
+  $('tstat').textContent='自分のテキストを '+t.length.toLocaleString()+' 文字追加しました(学習済みの文字以外は無視されます)。';
+};
+
+/* ---------- 保存・読み込み ---------- */
+function b64(buf){let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}
+function unb64(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.buffer}
+$('exp').onclick=()=>{if(!lastW){alert('まだ保存できる学習結果がありません。');return}
+  dl(new Blob([JSON.stringify({cfg,vocab,step,w:b64(lastW.buffer)})],{type:'application/json'}),'zero-ai-model.json')};
+$('imp').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());cfg=j.cfg;vocab=j.vocab;step=j.step;lastW=new Float32Array(unb64(j.w));stoi=new Map(vocab.map((c,i)=>[c,i]));hist=[];
+    await idbSet('model',{cfg,vocab,step,weights:lastW,hist});
+    startWorker();ready=false;worker.postMessage({t:'init',cfg,seed:7,weights:lastW,step,data:encode(corpusText(),stoi)});$('tstat').textContent='読み込みました。'}
+  catch(err){alert('読み込めませんでした: '+err.message)}
+};
+
+/* ---------- 損失グラフ ---------- */
+function drawChart(){
+  const c=$('chart'),x=c.getContext('2d'),W=c.width,H=c.height;x.fillStyle='#12151c';x.fillRect(0,0,W,H);
+  x.strokeStyle='#232733';x.lineWidth=1;for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,H*i/4);x.lineTo(W,H*i/4);x.stroke()}
+  if(hist.length<2){x.fillStyle='#8b93a7';x.font='14px sans-serif';x.fillText('学習すると、ここに損失(小さいほど賢い)が出ます',16,H/2);return}
+  const mx=Math.max(...hist),mn=Math.min(...hist),rg=Math.max(.01,mx-mn);
+  x.strokeStyle='#6ee7b7';x.lineWidth=2;x.beginPath();
+  hist.forEach((v,i)=>{const px=i/(hist.length-1)*(W-20)+10,py=H-12-(v-mn)/rg*(H-30);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();
+  x.fillStyle='#8b93a7';x.font='12px sans-serif';x.fillText('損失 '+mx.toFixed(2)+' → '+hist[hist.length-1].toFixed(2),10,14);
+}
+
+/* ---------- チャット(AIが1文字ずつ生成) ---------- */
+function bubble(t,cls){const d=document.createElement('div');d.className='b '+cls;d.textContent=t;$('log').append(d);$('log').scrollTop=1e9;return d}
+$('temp').oninput=()=>$('tv').textContent=(+$('temp').value).toFixed(2);
+$('cf').onsubmit=e=>{
+  e.preventDefault();const v=$('ci').value.trim();if(!v||!ready)return;$('ci').value='';
+  bubble(v,'me');const ai=bubble('…','ai');
+  let prompt=('Q:'+v.replace(/\n/g,' ')+'\nA:');if(prompt.length>cfg.T-8)prompt=prompt.slice(prompt.length-(cfg.T-8));
+  const ids=Array.from(prompt,c=>stoi.get(c)||0);
+  genId++;let text='';
+  genCb=(tok,done)=>{if(done){if(!text)ai.textContent='(うまく答えられませんでした)';return}
+    const ch=vocab[tok];if(ch&&ch!=='\u0000'&&ch!=='\n'){text+=ch;ai.textContent=text;$('log').scrollTop=1e9}};
+  worker.postMessage({t:'gen',id:genId,ids,max:90,temp:+$('temp').value,topk:12,stopId:stoi.get('\n')});
+};
+bubble('ゼロAIです。中身は自作の小さな Transformer で、ここで学習します。最初は何も知らないので、まず「学習スタート」を押してください(小モデルで3000ステップ、約10〜15分で、あいさつ・知識・短いコードに答えられるようになります)。','ai');
+
+boot(false);
+
+
+/* ---------- 景色エンジン(画像・動画) ---------- */
+const PAL={
+ night:{sky:['#03050f','#0d1a40','#233a78'],mt:['#1a2650','#070b1c'],city:'#05070f',sea:['#14275a','#050b22'],tree:'#04100a',sun:'#f4f1d8',glow:'220,230,255'},
+ sunset:{sky:['#2a1252','#c8456e','#ffb26a'],mt:['#8a3b6e','#2a1233'],city:'#1c0c24',sea:['#e8765f','#4a1d4a'],tree:'#140a14',sun:'#ffe2a0',glow:'255,190,110'},
+ dawn:{sky:['#3b4d8f','#e59ab0','#ffe0b8'],mt:['#9a7aa8','#3b3258'],city:'#2a2440',sea:['#f0b7a4','#5a5a8c'],tree:'#1b1a2c',sun:'#fff2cf',glow:'255,220,180'},
+ day:{sky:['#2f7fe0','#7bbcf2','#d6f0ff'],mt:['#8fb0c8','#3d6b52'],city:'#46566b',sea:['#3aa0d8','#14598f'],tree:'#1f5a30',sun:'#fff7c4',glow:'255,250,200'}
+};
+function hx(c){return[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)]}
+function mix(a,b,k){const A=hx(a),B=hx(b);return'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*k)).join(',')+')'}
+function buildScene(prompt){
+  const p=prompt.toLowerCase(),r=mulberry(hash(prompt||'x')),has=(...k)=>k.some(w=>p.includes(w));
+  const fw=has('花火','firework');
+  let tod=fw||has('夜','night','月','moon','星','star','宇宙','space')?'night':has('夕','sunset','dusk','黄昏')?'sunset':has('朝','sunrise','dawn','明け')?'dawn':has('昼','day','晴','太陽','青空')?'day':['night','sunset','dawn','day'][r()*4|0];
+  const space=has('宇宙','space','惑星','planet');
+  const S={tod,space,fw,pal:Object.assign({},PAL[tod])};
+  if(space)S.pal.sky=['#000000','#0a0620','#2a0f5c'];
+  S.sea=has('海','sea','ocean','波','湖','lake');
+  S.city=has('街','city','ビル','都市','東京','tokyo');
+  S.forest=has('森','木','forest','tree','林');
+  S.mount=has('山','mountain','富士','fuji')||(!space&&!S.city&&!S.sea&&r()<.7);
+  S.snow=has('雪','snow');S.rain=has('雨','rain');S.sakura=has('桜','sakura');
+  S.stars=(tod==='night'||space)?Array.from({length:space?260:170},()=>({x:r(),y:r(),r:.5+r()*1.5,p:r()*6.28})):null;
+  S.body=space?'planet':tod==='night'?'moon':'sun';
+  S.cx=.15+r()*.7;S.cy=tod==='sunset'?.5:tod==='dawn'?.55:.2+r()*.1;
+  S.layers=Array.from({length:3},(_,i)=>({base:.56+i*.07,f1:1+(r()*3|0),f2:4+(r()*4|0),f3:11+(r()*6|0),p1:r()*6.28,p2:r()*6.28,p3:r()*6.28,a1:.05+r()*.04,a2:.02+r()*.02,a3:.006,sp:6*(i+1)}));
+  S.seaY=.72;
+  S.bld=[];let bx=0;while(bx<1){const w=.03+r()*.04,h=.1+r()*.3;S.bld.push({x:bx,w,h,lit:Array.from({length:60},()=>r()<.45)});bx+=w+.003}
+  S.trees=Array.from({length:S.forest?26:0},()=>({x:r(),h:.12+r()*.16,p:r()*6.28}));
+  S.parts=Array.from({length:(S.snow||S.rain||S.sakura)?(S.rain?220:130):0},()=>({x:r(),y:r(),v:.08+r()*.18,p:r()*6.28}));
+  S.imgT=fw?1.2:0;
+  return S;
+}
+function drawScene(x,W,H,S,t){
+  const P=S.pal,k=W/960;
+  let g=x.createLinearGradient(0,0,0,H);P.sky.forEach((c,i)=>g.addColorStop(i/(P.sky.length-1),c));x.fillStyle=g;x.fillRect(0,0,W,H);
+  if(S.stars){x.fillStyle='#fff';for(const s of S.stars){x.globalAlpha=.35+.65*Math.abs(Math.sin(t*1.5+s.p));x.beginPath();x.arc(s.x*W,s.y*H*.7,s.r*k,0,7);x.fill()}x.globalAlpha=1}
+  const cx=S.cx*W,cy=(S.cy+Math.sin(t*.4)*.012)*H,R=(S.body==='planet'?70:S.tod==='sunset'?46:34)*k;
+  let rg=x.createRadialGradient(cx,cy,R*.4,cx,cy,R*4);rg.addColorStop(0,'rgba('+P.glow+',.55)');rg.addColorStop(1,'rgba('+P.glow+',0)');x.fillStyle=rg;x.fillRect(0,0,W,H);
+  if(S.body==='planet'){
+    let pg=x.createRadialGradient(cx-R*.3,cy-R*.3,R*.1,cx,cy,R);pg.addColorStop(0,'#f6c98a');pg.addColorStop(1,'#6b2f5c');x.fillStyle=pg;x.beginPath();x.arc(cx,cy,R,0,7);x.fill();
+    x.strokeStyle='rgba(255,230,190,.6)';x.lineWidth=4*k;x.beginPath();x.ellipse(cx,cy,R*1.8,R*.4,-.3,0,7);x.stroke();
+  }else{x.fillStyle=P.sun;x.beginPath();x.arc(cx,cy,R,0,7);x.fill()}
+  if(S.mount||(!S.sea&&!S.city&&!S.forest&&!S.space)){
+    S.layers.forEach((L,i)=>{
+      x.beginPath();x.moveTo(0,H);
+      for(let px=0;px<=W;px+=6){const u=(px/k+t*L.sp)/960*6.2832;const y=L.base*H-(Math.sin(u*L.f1+L.p1)*L.a1+Math.sin(u*L.f2+L.p2)*L.a2+Math.sin(u*L.f3+L.p3)*L.a3)*H;x.lineTo(px,y)}
+      x.lineTo(W,H);x.closePath();x.fillStyle=mix(P.mt[0],P.mt[1],i/2);x.fill();
+    });
+  }
+  if(S.city){
+    const by=H*.86;x.fillStyle=P.city;
+    for(const b of S.bld){x.fillRect(b.x*W,by-b.h*H,b.w*W,b.h*H+H*.2);
+      if(S.tod==='night'||S.tod==='sunset'){let n=0;for(let wy=by-b.h*H+8*k;wy<by-6*k;wy+=12*k)for(let wx=b.x*W+4*k;wx<(b.x+b.w)*W-6*k;wx+=10*k){if(b.lit[n++%60]){x.fillStyle=Math.sin(t*.8+n)>.97?'#0003':'#ffd36b';x.fillRect(wx,wy,5*k,7*k);x.fillStyle=P.city}}}}
+  }
+  if(S.sea){
+    const sy=S.seaY*H;g=x.createLinearGradient(0,sy,0,H);g.addColorStop(0,P.sea[0]);g.addColorStop(1,P.sea[1]);x.fillStyle=g;x.fillRect(0,sy,W,H-sy);
+    x.strokeStyle='rgba('+P.glow+',.35)';x.lineWidth=2*k;
+    for(let i=0;i<9;i++){const yy=sy+(i+1)*(H-sy)/10;x.beginPath();for(let px=0;px<=W;px+=8){const y=yy+Math.sin(px*.02/k+t*2+i)*3*k;px?x.lineTo(px,y):x.moveTo(px,y)}x.stroke()}
+    x.fillStyle='rgba('+P.glow+',.18)';for(let i=0;i<14;i++){const yy=sy+(i+.5)*(H-sy)/14;const w=(40+Math.sin(t*3+i)*14)*k*(1+i*.15);x.fillRect(cx-w/2,yy,w,2*k)}
+  }
+  if(S.forest){
+    x.fillStyle=P.tree;x.fillRect(0,H*.93,W,H*.07);
+    for(const tr of S.trees){const bx=tr.x*W,h=tr.h*H,w=h*.42,sw=Math.sin(t*1.2+tr.p)*2*k,by=H*.94;
+      for(let j=0;j<3;j++){const yy=by-h*(.25+j*.28);x.beginPath();x.moveTo(bx+sw*(j+1)/3,yy-h*.42);x.lineTo(bx-w*(1-j*.2),yy+h*.1);x.lineTo(bx+w*(1-j*.2),yy+h*.1);x.closePath();x.fill()}}
+  }
+  if(S.fw){
+    for(let kk=0;kk<3;kk++){const T3=3,off=kk*1.1,ph=((t+off)%T3)/T3,cyc=Math.floor((t+off)/T3);
+      const fr=v=>{const s=Math.sin(v*12.9898)*43758.5453;return s-Math.floor(s)};
+      const fx=(.2+.6*fr(cyc*3+kk))*W,fy=(.15+.25*fr(cyc*5+kk+1))*H,hue=Math.floor(fr(cyc*7+kk)*360);
+      if(ph<.92){for(let i=0;i<32;i++){const a=i/32*6.2832,d=Math.sqrt(ph)*130*k;x.fillStyle='hsla('+hue+',100%,65%,'+(1-ph)+')';x.beginPath();x.arc(fx+Math.cos(a)*d,fy+Math.sin(a)*d+ph*ph*50*k,2.4*k,0,7);x.fill()}}}
+  }
+  if(S.parts.length){
+    for(const q of S.parts){const y=((q.y+t*q.v)%1)*H,px=(q.x+Math.sin(t*.7+q.p)*.02)*W;
+      if(S.rain){x.strokeStyle='rgba(190,210,255,.55)';x.lineWidth=1.2*k;x.beginPath();x.moveTo(px,y);x.lineTo(px-3*k,y+14*k);x.stroke()}
+      else if(S.sakura){x.fillStyle='rgba(255,190,210,.9)';x.beginPath();x.ellipse(px,y,5*k,3*k,t+q.p,0,7);x.fill()}
+      else{x.fillStyle='rgba(255,255,255,.9)';x.beginPath();x.arc(px,y,2.2*k,0,7);x.fill()}}
+  }
+}
+
+
+/* ---------- 景色AI(画像・動画): 学習するニューラルネット ---------- */
+const IW=64,IH=36,NF=13;
+const KW={sea:['海','sea','ocean','波','湖','lake'],city:['街','city','ビル','都市','東京','tokyo'],forest:['森','木','forest','tree','林'],mount:['山','mountain','富士','fuji'],snow:['雪','snow'],rain:['雨','rain'],sakura:['桜','sakura'],fw:['花火','firework'],space:['宇宙','space','惑星','planet']};
+const NIGHTW=['夜','night','月','moon','星','star'],SUNW=['夕','sunset','dusk','黄昏'],DAWNW=['朝','sunrise','dawn','明け'],DAYW=['昼','day','晴','太陽','青空'];
+const TODW=['夜','夕焼け','朝','昼'],FKEYS=['space','sea','city','forest','mount','snow','rain','sakura','fw'],FWORD={space:'宇宙',sea:'海',city:'街',forest:'森',mount:'山',snow:'雪',rain:'雨',sakura:'桜',fw:'花火'};
+function parseFlags(prompt){
+  const p=prompt.toLowerCase(),has=a=>a.some(w=>p.includes(w)),f={};
+  for(const k of FKEYS)f[k]=has(KW[k]);
+  f.tod=(f.fw||f.space||has(NIGHTW))?0:has(SUNW)?1:has(DAWNW)?2:has(DAYW)?3:hash(prompt||'x')%4;
+  return f;
+}
+function flagVec(f){const v=new Float32Array(NF);v[f.tod]=1;FKEYS.forEach((k,i)=>{v[4+i]=f[k]?1:0});return v}
+function canon(f){return TODW[f.tod]+FKEYS.filter(k=>f[k]).map(k=>FWORD[k]).join('')}
+
+let iw=null,iready=false,itraining=false,istep=0,ihist=[],idataSent=false,ireq=0,ireqCb={};
+async function iboot(){
+  const saved=await idbGet('img');
+  iw=new Worker(URL.createObjectURL(new Blob([$('msrc').textContent+'\n'+$('iwsrc').textContent],{type:'text/javascript'})));
+  iw.onmessage=ie=>{
+    const m=ie.data;
+    if(m.t==='ready'){iready=true;istep=m.step;$('itrain').disabled=false;irefresh()}
+    else if(m.t==='prog'){istep=m.step;if(m.step%500===0)ihist.push(m.ema);$('istat').textContent='景色AIを学習中… ステップ '+m.step+' / 誤差 '+m.ema.toFixed(4)+' / 速度 '+m.sps.toFixed(1)+' ステップ/秒';drawIChart()}
+    else if(m.t==='weights'){idbSet('img',{weights:m.weights,step:m.step});istep=m.step}
+    else if(m.t==='done'||m.t==='stopped'){itraining=false;$('itrain').textContent='画像・動画AIを学習';irefresh()}
+    else if(m.t==='frames'){const cb=ireqCb[m.id];delete ireqCb[m.id];if(cb)cb(m.frames)}
+  };
+  iw.postMessage({t:'init',weights:saved&&saved.weights,step:saved?saved.step:0});
+}
+function irefresh(){
+  $('istat').textContent=istep>0?('景色AI: 学習ステップ数 '+istep+(istep<5000?'(まだ学習が足りません。もっと学習すると絵らしくなります)':'')):'景色AIはまだ学習していません。「画像・動画AIを学習」を押してください。';
+  $('vstat').textContent=$('istat').textContent;
+}
+const teacherCache=new Map();
+function teacherScene(f){const c=canon(f);let S=teacherCache.get(c);if(!S){S=buildScene(c);teacherCache.set(c,S)}return S}
+async function makeDataset(n){
+  const r=mulberry(777),cv=document.createElement('canvas');cv.width=IW;cv.height=IH;const cx=cv.getContext('2d',{willReadFrequently:true});
+  const flags=new Float32Array(n*NF),ts=new Float32Array(n),pix=new Uint8Array(n*IW*IH*3);
+  for(let i=0;i<n;i++){
+    const f={tod:r()*4|0,space:r()<.1,sea:r()<.35,city:r()<.3,forest:r()<.3,mount:r()<.35,snow:r()<.15,rain:r()<.15,sakura:r()<.15,fw:r()<.1};
+    if(f.space||f.fw)f.tod=0;
+    const t=r()*8;drawScene(cx,IW,IH,teacherScene(f),t);
+    const d=cx.getImageData(0,0,IW,IH).data;flags.set(flagVec(f),i*NF);ts[i]=t;
+    for(let p=0,q=i*IW*IH*3;p<IW*IH;p++){pix[q++]=d[p*4];pix[q++]=d[p*4+1];pix[q++]=d[p*4+2]}
+    if(i%100===99){$('istat').textContent='学習用の景色を作っています… '+(i+1)+' / '+n;await new Promise(res=>setTimeout(res,0))}
+  }
+  return{n,flags,ts,pix};
+}
+$('itrain').onclick=async()=>{
+  if(!iready)return;
+  if(itraining){iw.postMessage({t:'stop'});return}
+  if(!idataSent){$('itrain').disabled=true;const d=await makeDataset(3000);iw.postMessage({t:'data',n:d.n,flags:d.flags,ts:d.ts,pix:d.pix},[d.flags.buffer,d.ts.buffer,d.pix.buffer]);idataSent=true;$('itrain').disabled=false}
+  iw.postMessage({t:'train',total:istep+(+$('isteps').value),B:256,lr:.002});itraining=true;$('itrain').textContent='学習を止める';
+};
+function drawIChart(){
+  const c=$('ichart'),x=c.getContext('2d'),W=c.width,H=c.height;x.fillStyle='#12151c';x.fillRect(0,0,W,H);
+  if(ihist.length<2)return;const mx=Math.max(...ihist),mn=Math.min(...ihist),rg=Math.max(1e-6,mx-mn);
+  x.strokeStyle='#6ee7b7';x.lineWidth=2;x.beginPath();ihist.forEach((v,i)=>{const px=i/(ihist.length-1)*(W-20)+10,py=H-12-(v-mn)/rg*(H-30);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();
+  x.fillStyle='#8b93a7';x.font='12px sans-serif';x.fillText('誤差 '+mx.toFixed(4)+' → '+ihist[ihist.length-1].toFixed(4),10,14);
+}
+function genFrames(prompt,ts){
+  return new Promise(res=>{const id=++ireq;ireqCb[id]=res;iw.postMessage({t:'gen',id,flags:flagVec(parseFlags(prompt)),ts})});
+}
+const small=document.createElement('canvas');small.width=IW;small.height=IH;const sctx=small.getContext('2d');
+function showFrame(ctx,W,H,frame){sctx.putImageData(new ImageData(frame,IW,IH),0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(small,0,0,W,H)}
+
+$('ig').onclick=async()=>{
+  if(!iready)return;const p=$('ip').value.trim()||'夕焼けの海と山';$('ig').disabled=true;
+  const fr=await genFrames(p,[1.5]);showFrame($('ic').getContext('2d'),960,540,fr[0]);$('ig').disabled=false;
+};
+$('ip').addEventListener('keydown',e=>{if(e.key==='Enter')$('ig').click()});
+$('idl').onclick=()=>$('ic').toBlob(b=>dl(b,'zero-ai-image.png'));
+
+let vUrl=null;
+$('vg').onclick=async()=>{
+  if(!iready)return;
+  const p=$('vp').value.trim()||'夕焼けの海と山',secs=+$('vd').value,fps=15,n=secs*fps;
+  const mt=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+  if(!mt){$('vs').textContent='このブラウザは動画の録画に対応していません。';return}
+  $('vg').disabled=true;$('vv').style.display='none';$('vdl').style.display='none';$('vs').textContent='AIが '+n+' 枚のフレームを計算中…';
+  const frames=await genFrames(p,Array.from({length:n},(_,i)=>i/fps));
+  const cv=$('vc'),ctx=cv.getContext('2d');showFrame(ctx,960,540,frames[0]);
+  const rec=new MediaRecorder(cv.captureStream(fps),{mimeType:mt,videoBitsPerSecond:3e6}),chunks=[];
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  rec.onstop=()=>{const blob=new Blob(chunks,{type:mt.split(';')[0]});if(vUrl)URL.revokeObjectURL(vUrl);vUrl=URL.createObjectURL(blob);
+    $('vv').src=vUrl;$('vv').style.display='block';$('vdl').style.display='inline-block';$('vdl').onclick=()=>dl(blob,'zero-ai-video.'+(mt.includes('mp4')?'mp4':'webm'));$('vs').textContent='完成しました。';$('vg').disabled=false};
+  rec.start();const t0=performance.now();let last=-1;
+  (function loop(now){const i=Math.floor((now-t0)/1000*fps);
+    if(i>=n){rec.stop();return}
+    if(i!==last){showFrame(ctx,960,540,frames[i]);last=i;$('vs').textContent='録画中… '+Math.floor(i/fps)+' / '+secs+'秒'}
+    requestAnimationFrame(loop)})(t0);
+};
+iboot();
+</script>
+</body>
+</html>
